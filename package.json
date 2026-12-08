@@ -1,0 +1,75 @@
+{
+  "name": "ethanshare",
+  "productName": "EthanShare",
+  "version": "1.0.0",
+  "description": "Fast, secure, wireless file sharing between your PC and your phone. No phone app required.",
+  "author": "EthanShare contributors",
+  "type": "module",
+  "main": "electron/main.js",
+  "license": "MIT",
+  "scripts": {
+    "build:ui": "vite build --mode pc && vite build --mode mobile",
+    "start": "npm run build:ui && electron .",
+    "dev": "node scripts/dev.js",
+    "server": "node server/standalone.js",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "dist": "npm run build:ui && electron-builder",
+    "dist:win": "npm run build:ui && electron-builder --win",
+    "dist:mac": "npm run build:ui && electron-builder --mac",
+    "dist:linux": "npm run build:ui && electron-builder --linux"
+  },
+  "build": {
+    "appId": "app.ethanshare.desktop",
+    "productName": "EthanShare",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "server/**",
+      "dist/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.utilities"
+    },
+    "linux": {
+      "target": "AppImage",
+      "category": "Utility"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "EthanShare"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+  },
+  "dependencies": {
+    "archiver": "^8.0.0",
+    "express": "^5.3.0",
+    "qrcode": "^1.5.4",
+    "selfsigned": "^5.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.1"
+  }
+}
