@@ -23,6 +23,9 @@ interface Sink {
 
   /** Called once: [ok] means the file is complete and verified; otherwise discard it. */
   fun finish(ok: Boolean)
+
+  /** Where the finished file is, for opening it (a content:// URI on Android). */
+  val location: String? get() = null
 }
 
 /** A file to send to the PC. [open] is called only when its turn comes. */

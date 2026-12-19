@@ -291,7 +291,12 @@ class Engine(private val store: Store, private val onChange: () -> Unit) {
 
   /** Runs one transfer and turns its outcome into a status. */
   private fun run(t: Transfer, body: () -> Unit) {
-    if (t.stop != Stop.NONE) return
+    if (t.stop != Stop.NONE) {
+      // Paused or cancelled while still waiting for its turn.
+      if (t.stop == Stop.CANCEL) finishCancelled(t) else t.status = "paused"
+      changed(now = true)
+      return
+    }
     try {
       if (!paired) throw Stopped(Stop.UNPAIRED)
       body()

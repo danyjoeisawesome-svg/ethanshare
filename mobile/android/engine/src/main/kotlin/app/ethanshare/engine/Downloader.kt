@@ -44,6 +44,7 @@ internal class Downloader(private val pc: () -> PcConnection) {
     }
     t.verified = expected != null
     st.sink.finish(true)
+    t.savedAs = st.sink.location
   }
 
   private fun fetchRest(t: Transfer, st: DownloadState, id: String) {

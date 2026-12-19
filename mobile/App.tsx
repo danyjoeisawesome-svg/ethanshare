@@ -1,45 +1,63 @@
-/**
- * Sample React Native App
- * https://github.com/facebook/react-native
- *
- * @format
- */
+// EthanShare for Android: pair with the PC (QR code + PIN), then send and receive files.
+// The transfers themselves run in the native engine (android/engine), so they keep going with
+// the screen off; this UI only renders the engine's state.
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StatusBar, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import Native from './src/native/NativeEthanShare';
+import { HomeScreen } from './src/screens/HomeScreen';
+import { PairScreen } from './src/screens/PairScreen';
+import { PinScreen } from './src/screens/PinScreen';
+import { useEngineState } from './src/state';
+import { useTheme } from './src/theme';
 
-import { NewAppScreen } from '@react-native/new-app-screen';
-import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
-
-function App() {
-  const isDarkMode = useColorScheme() === 'dark';
-
+export default function App() {
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
+      <Main />
     </SafeAreaProvider>
   );
 }
 
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
+function Main() {
+  const t = useTheme();
+  const dark = useColorScheme() === 'dark';
+  const state = useEngineState();
+  const [deviceName, setDeviceName] = useState('Android phone');
+
+  useEffect(() => {
+    Native.getDeviceName().then(setDeviceName, () => {});
+  }, []);
+
+  let screen: React.ReactNode;
+  if (state.restoring && state.knownPc && !state.paired) {
+    screen = (
+      <View style={styles.center}>
+        <ActivityIndicator color={t.accent} />
+        <Text style={[styles.muted, { color: t.muted }]}>Reconnecting to {state.pcName ?? 'your PC'}…</Text>
+      </View>
+    );
+  } else if (state.paired) {
+    screen = <HomeScreen state={state} />;
+  } else if (state.pairing) {
+    screen = <PinScreen pcName={state.pcName} />;
+  } else {
+    screen = <PairScreen state={state} deviceName={deviceName} />;
+  }
 
   return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
-    </View>
+    <SafeAreaView style={[styles.fill, { backgroundColor: t.bg }]} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle={dark ? 'light-content' : 'dark-content'} />
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {screen}
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  fill: { flex: 1 },
+  scroll: { flexGrow: 1, paddingBottom: 32 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingTop: 120 },
+  muted: { fontSize: 15 },
 });
-
-export default App;

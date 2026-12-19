@@ -1,0 +1,48 @@
+# The Android app (mobile/): screen tests, the transfer engine's tests against this repository's real
+# PC server, and a release APK attached to the run as an artifact for testing on a phone.
+name: Android app
+
+on:
+  pull_request:
+    paths: ['mobile/**', 'server/**', 'docs/PROTOCOL.md', '.github/workflows/android.yml']
+  push:
+    branches: [main]
+    paths: ['mobile/**', 'server/**', 'docs/PROTOCOL.md', '.github/workflows/android.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: PC server dependencies (the engine tests start it)
+        run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm ci
+        working-directory: mobile
+      - name: Screens
+        run: npm run typecheck && npm test -- --ci
+        working-directory: mobile
+      - name: Engine tests and release APK
+        run: ./gradlew :engine:test :app:assembleRelease --console=plain
+        working-directory: mobile/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EthanShare-android-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
