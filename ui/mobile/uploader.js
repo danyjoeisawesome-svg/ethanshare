@@ -343,7 +343,9 @@ export class UploadManager {
       };
       xhr.onerror = () => reject(new ApiError(0, null));
       xhr.onabort = () => reject(Object.assign(new Error('aborted'), { aborted: true }));
-      xhr.send(buf);
+      // Send a Blob, not the ArrayBuffer itself: Chromium uploads an ArrayBuffer body about 10x
+      // slower (measured ~22 MiB/s vs ~220 MiB/s on the same machine). Same bytes, same hash.
+      xhr.send(new Blob([buf]));
     });
   }
 

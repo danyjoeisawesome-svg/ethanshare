@@ -4,8 +4,10 @@
 // The page's own connection already trusts the PC's certificate, but a separate downloader
 // (DuckDuckGo, Edge, an app's built-in browser) checks it again and rejects it. Bytes stream
 // into the browser's private file storage (OPFS) when available, so size is limited only by free
-// space; otherwise into memory. Dropped connections resume with HTTP Range requests. When the
-// file is complete it is saved through a local blob: URL, which needs no network access.
+// space: written in place by a Worker (opfs-writer.js) where the browser allows it, otherwise
+// through createWritable(). Without OPFS they go into memory. Dropped connections resume with
+// HTTP Range requests. When the file is complete it is saved through a local blob: URL, which
+// needs no network access.
 import { clientLog } from './api.js';
 
 const MAX_RETRIES = 8;
@@ -47,11 +49,133 @@ export async function cleanupTemp() {
   }
 }
 
+const BATCH = 1024 * 1024; // bytes handed to the storage worker per message
+const MAX_INFLIGHT = 4; // batches the worker may be behind before the download waits for it
+const WORKER_OPEN_MS = 5000; // a worker that hasn't opened its file by then is given up on
+
+/**
+ * OPFS file written by a Worker through a synchronous access handle (opfs-writer.js): in-place
+ * writes, faster than createWritable for big files. Bytes are batched into 1 MiB messages and
+ * the worker may fall a few batches behind; a full disk or other write error still reaches the
+ * download loop on its next write(). Returns null when the browser can't do this.
+ */
+async function workerStore(dir, name) {
+  let worker;
+  try {
+    worker = new Worker(new URL('./opfs-writer.js', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
+  }
+  let seq = 0;
+  let dead = false; // after terminate() or a crash: nothing will ever answer again
+  const waiting = new Map();
+  const failAll = (err) => {
+    dead = true;
+    for (const w of waiting.values()) w.reject(err);
+    waiting.clear();
+  };
+  worker.onmessage = ({ data }) => {
+    const w = waiting.get(data.id);
+    if (!w) return;
+    waiting.delete(data.id);
+    if (data.ok) w.resolve();
+    else w.reject(Object.assign(new Error(data.message), { name: data.name }));
+  };
+  worker.onerror = (e) => {
+    e.preventDefault?.();
+    failAll(new Error(e.message || 'The storage worker stopped'));
+  };
+  const call = (op, extra = {}, transfer = []) =>
+    new Promise((resolve, reject) => {
+      if (dead) return reject(new Error('The storage worker stopped'));
+      const id = ++seq;
+      waiting.set(id, { resolve, reject });
+      worker.postMessage({ id, op, ...extra }, transfer);
+    });
+  try {
+    let timer;
+    await Promise.race([
+      call('open', { dir: DIR, name }),
+      new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('timeout')), WORKER_OPEN_MS))),
+    ]).finally(() => clearTimeout(timer));
+  } catch {
+    worker.terminate();
+    await dir.removeEntry(name).catch(() => {});
+    return null;
+  }
+
+  let batch = new Uint8Array(BATCH);
+  let filled = 0;
+  // Up to MAX_INFLIGHT batches may be on their way to the worker while the network keeps reading;
+  // the worker writes them strictly in order. A failed write is thrown from the next write().
+  let inflight = [];
+  let failed = null;
+  const send = () => {
+    if (!filled) return;
+    const data = filled === BATCH ? batch.buffer : batch.slice(0, filled).buffer;
+    batch = new Uint8Array(BATCH);
+    filled = 0;
+    const p = call('write', { data }, [data]);
+    p.catch((err) => {
+      failed ??= err;
+    });
+    inflight.push(p);
+  };
+  const drain = async (max) => {
+    while (inflight.length > max) await inflight.shift();
+  };
+  const stop = async () => {
+    inflight = [];
+    await call('abort').catch(() => {});
+    worker.terminate();
+    failAll(new Error('stopped'));
+  };
+  return {
+    kind: 'disk',
+    async write(chunk) {
+      if (failed) throw failed;
+      let off = 0;
+      while (off < chunk.length) {
+        const n = Math.min(chunk.length - off, BATCH - filled);
+        batch.set(chunk.subarray(off, off + n), filled);
+        filled += n;
+        off += n;
+        if (filled === BATCH) {
+          send();
+          await drain(MAX_INFLIGHT);
+        }
+      }
+    },
+    async reset() {
+      filled = 0;
+      await drain(0);
+      await call('reset');
+    },
+    async finish(type) {
+      send();
+      await drain(0);
+      await call('close');
+      worker.terminate();
+      failAll(new Error('finished'));
+      const file = await (await dir.getFileHandle(name)).getFile();
+      return file.slice(0, file.size, type);
+    },
+    async discard() {
+      filled = 0;
+      await stop();
+      await dir.removeEntry(name).catch(() => {});
+    },
+    release: () => dir.removeEntry(name).catch(() => {}),
+  };
+}
+
 /** Where the bytes go while downloading: a private OPFS file, or memory. null = too big for memory. */
 async function openStore(size) {
   const dir = size > SMALL ? await tempDir() : null;
   if (dir) {
     const name = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const fast = await workerStore(dir, name);
+    if (fast) return fast;
     const handle = await dir.getFileHandle(name, { create: true });
     const writable = await handle.createWritable();
     return {
