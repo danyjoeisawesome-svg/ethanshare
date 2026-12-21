@@ -1,0 +1,34 @@
+// The transfer engine: plain Kotlin on the JVM (no Android classes), so it runs unchanged in the
+// app and in fast JVM tests against EthanShare's real server (src/test/server/harness.mjs).
+apply plugin: "java-library"
+apply plugin: "org.jetbrains.kotlin.jvm"
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    // org.json ships with Android; tests on the JVM need the library.
+    compileOnly("org.json:json:20261213")
+    testImplementation("org.json:json:20261213")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
+    testImplementation("junit:junit:4.13.2")
+}
+
+tasks.named("test") {
+    // The tests start the PC server from this repository (needs Node.js 20+ on PATH).
+    systemProperty "ethanshare.repo", rootProject.file("../..").canonicalPath
+    systemProperty "ethanshare.harness", file("src/test/server/harness.mjs").canonicalPath
+    testLogging {
+        events "passed", "failed", "skipped"
+        showStandardStreams = true
+        exceptionFormat = "full"
+    }
+}
