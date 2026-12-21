@@ -110,3 +110,65 @@ test('live updates from the engine replace the screen', async () => {
   });
   expect(texts(tree)).toContain('LAPTOP');
 });
+
+describe('scanning the QR code (Android)', () => {
+  const { PermissionsAndroid, Platform } = require('react-native');
+  const P = PermissionsAndroid.PERMISSIONS;
+  const QR = 'https://192.168.1.20:47474/#t=tok&fp=' + 'A'.repeat(43);
+
+  beforeEach(() => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    Object.defineProperty(Platform, 'Version', { value: 33, configurable: true });
+    jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false);
+    jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({ [P.POST_NOTIFICATIONS]: 'granted' });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const tapScan = async (tree: ReactTestRenderer.ReactTestRenderer) => {
+    await ReactTestRenderer.act(async () => {
+      await button(tree, 'Scan QR code').props.onPress();
+    });
+  };
+
+  test('asks for the camera, then scans with the in-app scanner and pairs', async () => {
+    const ask = jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('granted');
+    mockNative.scanQr.mockResolvedValue(QR);
+    const tree = await render({});
+    await tapScan(tree);
+    expect(ask).toHaveBeenCalledWith(P.CAMERA, expect.anything());
+    expect(mockNative.scanQr).toHaveBeenCalled();
+    expect(mockNative.startPairing).toHaveBeenCalledWith(QR, 'Pixel 9');
+  });
+
+  test('without the camera, the paste field opens instead', async () => {
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('denied');
+    const tree = await render({});
+    await tapScan(tree);
+    expect(mockNative.scanQr).not.toHaveBeenCalled();
+    const s = texts(tree);
+    expect(s).toContain('You can paste the link below instead');
+    expect(s).toContain('Connect');
+    expect(s).not.toContain('Open settings');
+  });
+
+  test('camera blocked for good: points to Settings and still offers pasting', async () => {
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('never_ask_again');
+    const tree = await render({});
+    await tapScan(tree);
+    const s = texts(tree);
+    expect(s).toContain('Camera access is turned off');
+    expect(s).toContain('Open settings');
+    expect(s).toContain('Connect');
+  });
+
+  test('"Paste the link instead" in the scanner opens the paste field without an error', async () => {
+    jest.spyOn(PermissionsAndroid, 'request').mockResolvedValue('granted');
+    mockNative.scanQr.mockRejectedValue(Object.assign(new Error('Paste the link instead.'), { code: 'paste' }));
+    const tree = await render({});
+    await tapScan(tree);
+    const s = texts(tree);
+    expect(s).toContain('Connect');
+    expect(s).not.toContain('Paste the link instead.');
+    expect(mockNative.startPairing).not.toHaveBeenCalled();
+  });
+});

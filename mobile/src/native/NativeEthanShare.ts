@@ -7,7 +7,11 @@ export interface Spec extends TurboModule {
   /** The whole state as JSON (see EngineState in src/state.ts). Also pushed as "EthanShareState" events. */
   getState(): Promise<string>;
   getDeviceName(): Promise<string>;
-  /** Opens Google's QR scanner; resolves with the code's text. Rejects with code "cancelled" if closed. */
+  /**
+   * Opens the in-app camera scanner (bundled ML Kit model; ask for the CAMERA permission first).
+   * Resolves with the EthanShare pairing link. Rejects with code "cancelled" (closed), "paste" (the
+   * person chose to paste the link), "camera_permission" or "scan_failed".
+   */
   scanQr(): Promise<string>;
   /** Step 1 of pairing. Resolves with JSON { pcName, expiresAt, maxAttempts }; the PC then shows a PIN. */
   startPairing(qr: string, deviceName: string): Promise<string>;

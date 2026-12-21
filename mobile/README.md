@@ -16,15 +16,16 @@ What the app adds over the browser page:
 - **Downloads go straight into `Download/EthanShare`**, with no temporary copy, and are checked
   against the PC's SHA-256.
 
-Requires Android 10 or newer and Google Play services (for the QR scanner; the link can also be
-pasted). Built for 64-bit ARM phones (`arm64-v8a`).
+Requires Android 10 or newer. The QR scanner is built into the app (camera + ML Kit's bundled
+barcode model), so it needs no Google Play services download; it asks for the camera when you tap
+Scan, and the link can always be pasted instead. Built for 64-bit ARM phones (`arm64-v8a`).
 
 ## How it's built
 
 | Part | Where | What |
 |---|---|---|
 | Transfer engine | `android/engine` | Plain Kotlin on the JVM, no Android classes: pinned HTTPS, pairing, chunked SHA-256-verified resumable uploads, Range-resumable verified downloads, the PC's event stream |
-| Android glue | `android/app/src/main/java/app/ethanshare/mobile` | The engine as a React Native module, the background service, file picking/sharing, saving to Downloads, QR scanning |
+| Android glue | `android/app/src/main/java/app/ethanshare/mobile` | The engine as a React Native module, the background service, file picking/sharing, saving to Downloads, the QR scanner (`QrScanActivity`: CameraX + bundled ML Kit) |
 | Screens | `App.tsx`, `src/` | React Native (TypeScript): pair, PIN, send/receive |
 
 The engine is tested against this repository's real PC server

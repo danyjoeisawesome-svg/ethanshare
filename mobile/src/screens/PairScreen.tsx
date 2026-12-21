@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { PermissionsAndroid, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, PermissionsAndroid, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Card } from '../components/ui';
 import Native from '../native/NativeEthanShare';
 import type { EngineState } from '../state';
@@ -19,6 +19,20 @@ export async function askPermissions(): Promise<boolean> {
   return v < 37 || result[P.ACCESS_LOCAL_NETWORK] === PermissionsAndroid.RESULTS.GRANTED;
 }
 
+/** The in-app scanner needs the camera; asked for when Scan is tapped. */
+export async function askCamera(): Promise<'granted' | 'denied' | 'blocked'> {
+  if (Platform.OS !== 'android') return 'granted';
+  const P = PermissionsAndroid.PERMISSIONS.CAMERA;
+  if (await PermissionsAndroid.check(P)) return 'granted';
+  const r = await PermissionsAndroid.request(P, {
+    title: 'Scan the QR code',
+    message: 'EthanShare uses the camera only to read the QR code on your PC. Nothing is recorded.',
+    buttonPositive: 'Continue',
+  });
+  if (r === PermissionsAndroid.RESULTS.GRANTED) return 'granted';
+  return r === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? 'blocked' : 'denied';
+}
+
 const REVOKED: Record<string, string> = {
   pc: 'The PC disconnected this phone.',
   idle: 'The session ended after a while without activity.',
@@ -34,6 +48,7 @@ export function PairScreen({ state, deviceName }: { state: EngineState; deviceNa
   const [error, setError] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [link, setLink] = useState('');
+  const [cameraBlocked, setCameraBlocked] = useState(false);
 
   const connect = async (qr: string) => {
     setError(null);
@@ -49,6 +64,19 @@ export function PairScreen({ state, deviceName }: { state: EngineState; deviceNa
 
   const scan = async () => {
     setError(null);
+    setCameraBlocked(false);
+    const camera = await askCamera();
+    if (camera !== 'granted') {
+      // The link works just as well: open the paste field right away.
+      setPasting(true);
+      setCameraBlocked(camera === 'blocked');
+      setError(
+        camera === 'blocked'
+          ? 'Camera access is turned off for EthanShare. Allow it in Settings, or paste the link below.'
+          : 'EthanShare needs the camera to scan the QR code. You can paste the link below instead.',
+      );
+      return;
+    }
     if (!(await askPermissions())) {
       setError('EthanShare needs the "Nearby devices / local network" permission to reach your PC. Allow it in Settings → Apps → EthanShare → Permissions.');
       return;
@@ -57,7 +85,9 @@ export function PairScreen({ state, deviceName }: { state: EngineState; deviceNa
       const text = await Native.scanQr();
       await connect(text);
     } catch (e: any) {
-      if (e?.code !== 'cancelled') setError(e?.message ?? String(e));
+      if (e?.code === 'cancelled') return;
+      setPasting(true);
+      if (e?.code !== 'paste') setError(e?.message ?? String(e));
     }
   };
 
@@ -99,6 +129,7 @@ export function PairScreen({ state, deviceName }: { state: EngineState; deviceNa
           </View>
         )}
         {error && <Text style={[styles.error, { color: t.err }]}>{error}</Text>}
+        {cameraBlocked && <Button title="Open settings" kind="link" onPress={() => Linking.openSettings()} />}
       </Card>
 
       <Text style={[styles.muted, { color: t.muted }]}>

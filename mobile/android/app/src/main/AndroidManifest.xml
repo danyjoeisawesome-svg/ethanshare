@@ -12,6 +12,13 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Scanning the PC's QR code in the app (asked for when Scan is tapped). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Phones without a (back) camera can still install the app and paste the link. -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- The scanner is portrait; that must not hide the app from devices without that orientation. -->
+    <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
     <application
       android:name=".MainApplication"
@@ -22,11 +29,6 @@
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:supportsRtl="true">
-
-      <!-- Downloads the QR scanner (Google Play services) when the app is installed. -->
-      <meta-data
-        android:name="com.google.mlkit.vision.DEPENDENCIES"
-        android:value="barcode_ui" />
 
       <activity
         android:name=".MainActivity"
@@ -51,6 +53,13 @@
             <data android:mimeType="*/*" />
         </intent-filter>
       </activity>
+
+      <!-- In-app QR scanner: camera + ML Kit's bundled model, nothing downloaded from Google Play services. -->
+      <activity
+        android:name=".QrScanActivity"
+        android:theme="@style/ScannerTheme"
+        android:screenOrientation="portrait"
+        android:exported="false" />
 
       <service
         android:name=".TransferService"

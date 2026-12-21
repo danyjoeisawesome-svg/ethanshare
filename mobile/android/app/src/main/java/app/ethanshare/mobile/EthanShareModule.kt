@@ -12,9 +12,6 @@ import app.ethanshare.engine.ApiException
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
-import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import java.io.IOException
 import javax.net.ssl.SSLException
 
@@ -24,6 +21,7 @@ import javax.net.ssl.SSLException
  */
 class EthanShareModule(private val ctx: ReactApplicationContext) : NativeEthanShareSpec(ctx), ActivityEventListener {
   private var pickPromise: Promise? = null
+  private var scanPromise: Promise? = null
   private val onChange: () -> Unit = {
     try {
       ctx.emitDeviceEvent(EVENT, Core.state().toString())
@@ -57,16 +55,31 @@ class EthanShareModule(private val ctx: ReactApplicationContext) : NativeEthanSh
     promise.resolve(name?.takeIf { it.isNotBlank() } ?: Build.MODEL)
   }
 
+  /** Opens the in-app camera scanner (QrScanActivity). The camera permission is asked for in JavaScript first. */
   override fun scanQr(promise: Promise) {
     val activity = ctx.currentActivity ?: return promise.reject("no_activity", "Open EthanShare first.")
-    val options = GmsBarcodeScannerOptions.Builder()
-      .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-      .enableAutoZoom()
-      .build()
-    GmsBarcodeScanning.getClient(activity, options).startScan()
-      .addOnSuccessListener { promise.resolve(it.rawValue ?: "") }
-      .addOnCanceledListener { promise.reject("cancelled", "Scanning was cancelled.") }
-      .addOnFailureListener { promise.reject("scan_failed", "The QR scanner isn't available: ${it.message}. Paste the link instead.") }
+    scanPromise?.reject("superseded", "Another scan was started.")
+    scanPromise = promise
+    try {
+      activity.startActivityForResult(Intent(activity, QrScanActivity::class.java), SCAN_REQUEST)
+    } catch (e: ActivityNotFoundException) {
+      scanPromise = null
+      promise.reject("scan_failed", "The scanner couldn't open. Paste the link instead.")
+    }
+  }
+
+  private fun onScanResult(resultCode: Int, data: Intent?) {
+    val promise = scanPromise ?: return
+    scanPromise = null
+    val value = data?.getStringExtra(QrScanActivity.EXTRA_VALUE)
+    val error = data?.getStringExtra(QrScanActivity.EXTRA_ERROR)
+    when {
+      resultCode == Activity.RESULT_OK && value != null -> promise.resolve(value)
+      data?.getBooleanExtra(QrScanActivity.EXTRA_PASTE, false) == true -> promise.reject("paste", "Paste the link instead.")
+      error == QrScanActivity.ERROR_PERMISSION -> promise.reject("camera_permission", "EthanShare needs the camera to scan the QR code.")
+      error != null -> promise.reject("scan_failed", "$error Paste the link instead.")
+      else -> promise.reject("cancelled", "Scanning was cancelled.")
+    }
   }
 
   override fun startPairing(qr: String, deviceName: String, promise: Promise) = background(promise) {
@@ -106,6 +119,7 @@ class EthanShareModule(private val ctx: ReactApplicationContext) : NativeEthanSh
   }
 
   override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+    if (requestCode == SCAN_REQUEST) return onScanResult(resultCode, data)
     if (requestCode != PICK_REQUEST) return
     val promise = pickPromise ?: return
     pickPromise = null
@@ -187,5 +201,6 @@ class EthanShareModule(private val ctx: ReactApplicationContext) : NativeEthanSh
     const val NAME = "EthanShare"
     const val EVENT = "EthanShareState"
     private const val PICK_REQUEST = 4747
+    private const val SCAN_REQUEST = 4748
   }
 }
